@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Interactive Sales Performance Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+      background: #f8f9fa;
+    }
+    h2 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    #uploader {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+    #dashboard {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-gap: 20px;
+    }
+    .chart {
+      background: white;
+      padding: 10px;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    #kpi {
+      grid-column: span 2;
+      display: flex;
+      justify-content: space-around;
+      padding: 20px;
+      font-size: 18px;
+      font-weight: bold;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+  <h2>📊 Sales Performance Dashboard</h2>
+
+  <!-- File Upload -->
+  <div id="uploader">
+    <input type="file" id="fileInput" accept=".json">
+  </div>
+
+  <!-- KPI Cards -->
+  <div id="kpi">
+    <div id="avgDelivery">Average Delivery Time: --</div>
+    <div id="returnRate">Return Rate: --</div>
+  </div>
+
+  <!-- Dashboard Layout -->
+  <div id="dashboard">
+    <div id="timeSeries" class="chart"></div>
+    <div id="regionPie" class="chart"></div>
+    <div id="productPerformance" class="chart"></div>
+    <div id="customerPayment" class="chart"></div>
+    <div id="deliveryHistogram" class="chart"></div>
+  </div>
+
+  <script>
+    document.getElementById('fileInput').addEventListener('change', handleFileUpload);
+
+    function handleFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        let data = JSON.parse(e.target.result);
+
+        // If single object, wrap in array
+        if (!Array.isArray(data)) {
+          data = [data];
+        }
+
+        renderDashboard(data);
+      };
+      reader.readAsText(file);
+    }
+
+    function renderDashboard(data) {
+      // --- 1. Sales Revenue & Quantity Over Time ---
+      const groupedByDate = {};
+      data.forEach(d => {
+        const date = d.OrderDate;
+        if (!groupedByDate[date]) groupedByDate[date] = { revenue: 0, qty: 0 };
+        groupedByDate[date].revenue += d.TotalPrice;
+        groupedByDate[date].qty += d.Quantity;
+      });
+      const dates = Object.keys(groupedByDate).sort();
+      const revenues = dates.map(d => groupedByDate[d].revenue);
+      const quantities = dates.map(d => groupedByDate[d].qty);
+
+      Plotly.newPlot('timeSeries', [
+        { x: dates, y: revenues, type: 'scatter', mode: 'lines+markers', name: 'Revenue' },
+        { x: dates, y: quantities, type: 'scatter', mode: 'lines+markers', name: 'Quantity' }
+      ], { title: 'Sales & Quantity Over Time' });
+
+      // --- 2. Sales by Region (Pie Chart) ---
+      const regionTotals = {};
+      data.forEach(d => {
+        regionTotals[d.Region] = (regionTotals[d.Region] || 0) + d.TotalPrice;
+      });
+      Plotly.newPlot('regionPie', [{
+        labels: Object.keys(regionTotals),
+        values: Object.values(regionTotals),
+        type: 'pie'
+      }], { title: 'Sales by Region' });
+
+      // --- 3. Product Performance (Bar) ---
+      const productTotals = {};
+      data.forEach(d => {
+        productTotals[d.Product] = (productTotals[d.Product] || 0) + d.TotalPrice;
+      });
+      Plotly.newPlot('productPerformance', [{
+        x: Object.keys(productTotals),
+        y: Object.values(productTotals),
+        type: 'bar'
+      }], { title: 'Product Performance' });
+
+      // --- 4. Customer & Payment Insights (Stacked Bar) ---
+      const paymentBreakdown = {};
+      data.forEach(d => {
+        if (!paymentBreakdown[d.CustomerType]) paymentBreakdown[d.CustomerType] = {};
+        paymentBreakdown[d.CustomerType][d.PaymentMethod] =
+          (paymentBreakdown[d.CustomerType][d.PaymentMethod] || 0) + d.TotalPrice;
+      });
+      const customerTypes = Object.keys(paymentBreakdown);
+      const paymentMethods = [...new Set(data.map(d => d.PaymentMethod))];
+      const traces = paymentMethods.map(method => ({
+        x: customerTypes,
+        y: customerTypes.map(c => paymentBreakdown[c][method] || 0),
+        name: method,
+        type: 'bar'
+      }));
+      Plotly.newPlot('customerPayment', traces, { barmode: 'stack', title: 'Customer & Payment Insights' });
+
+      // --- 5. Delivery & Returns Analysis ---
+      const deliveryTimes = data.map(d => {
+        const order = new Date(d.OrderDate);
+        const delivery = new Date(d.DeliveryDate);
+        return (delivery - order) / (1000 * 60 * 60 * 24);
+      });
+      Plotly.newPlot('deliveryHistogram', [{
+        x: deliveryTimes,
+        type: 'histogram'
+      }], { title: 'Delivery Time Distribution (Days)' });
+
+      // KPI Cards
+      const avgDelivery = (deliveryTimes.reduce((a,b)=>a+b,0) / deliveryTimes.length).toFixed(2);
+      const returnRate = ((data.filter(d => d.Returned === 1).length / data.length) * 100).toFixed(1);
+      document.getElementById('avgDelivery').innerText = `Average Delivery Time: ${avgDelivery} days`;
+      document.getElementById('returnRate').innerText = `Return Rate: ${returnRate}%`;
+    }
+  </script>
+</body>
+</html>
